@@ -1,0 +1,1 @@
+{"name":"anseva-netlify","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","test":"node --test","migrate":"node scripts/migrate.mjs"},"engines":{"node":">=22"},"dependencies":{"@netlify/identity":"2.0.1","esbuild":"0.28.2","pg":"8.23.1"},"devDependencies":{"@electric-sql/pglite":"0.6.1"}}
