@@ -1,27 +1,43 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
-import {api} from '../netlify/api.mjs';
-import {projectDatabase} from '../db/postgres.mjs';
+import {createWorkspace} from '../netlify/workspace.mjs';
+import {createSchemaInitializer} from '../db/schema.mjs';
 
 test('binds invitations to accounts, keeps mentor read-only, and imports project data safely', async () => {
   const pg = new PGlite();
   try {
-    await pg.exec(await readFile(new URL('../db/001-pilot.sql',import.meta.url),'utf8'));
     const query=async(sql,values)=>{const r=await pg.query(sql,values);return {...r,rowCount:r.affectedRows};};
-    const env={DB:projectDatabase({query,connect:async()=>({query,release(){}})}),ANSEVA_SETUP_CODE:'test-admin-secret'};
+    const pool={query,connect:async()=>({query,release(){}})};
+    const settings={connectionString:undefined,setupCode:undefined};
+    let identity, poolCreations=0;
+    const workspace=createWorkspace({
+      getUser:()=>identity,
+      getPool:()=>{poolCreations++;return pool;},
+      settings:()=>settings
+    });
     const origin='https://anseva.example';
     const request=async (method,path,user,body)=>{
       const headers={Origin:origin};
       if(body)headers['Content-Type']='application/json';
       const input=new Request(origin+'/api/'+path,{method,headers,body:body?JSON.stringify(body):null});
-      const result=await api(input,env,user?{id:user,email:user+'@example.com'}:null);
+      identity=user?{id:user,email:user+'@example.com'}:null;
+      const result=await workspace(input);
       return {status:result.status, body:await result.json()};
     };
     const get=(path,user)=>request('GET',path,user);
     const post=(path,user,body)=>request('POST',path,user,body);
     assert.equal((await get('projects')).status,401);
+    assert.equal(poolCreations,0);
+    assert.equal((await get('session','owner')).status,503);
+    settings.connectionString='postgres://integration-test';
+    assert.equal((await pg.query("SELECT to_regclass('workspace_admin') AS tbl")).rows[0].tbl,null);
+    const sessions=await Promise.all([get('session','owner'),get('session','owner')]);
+    assert.deepEqual(sessions.map(result=>result.status),[200,200]);
+    assert.equal(sessions[0].body.setup,true);
+    assert.equal(poolCreations,1);
+    assert.equal((await post('setup','owner',{code:'test-admin-secret'})).status,503);
+    settings.setupCode='test-admin-secret';
     assert.equal((await post('setup','owner',{code:'wrong'})).status,403);
     assert.equal((await post('setup','owner',{code:'test-admin-secret'})).status,201);
     assert.equal((await post('setup','other',{code:'test-admin-secret'})).status,409);
@@ -48,7 +64,24 @@ test('binds invitations to accounts, keeps mentor read-only, and imports project
     assert.equal((await update('researcher')).status,200);
     assert.equal((await update('researcher')).status,409);
     assert.equal((await get('projects/original-id','mentor')).body.tasks[0].name,'Catatan tatap muka');
+    await createSchemaInitializer(pool)();
+    assert.equal((await get('projects/original-id','mentor')).body.tasks.length,1);
   } finally {
     await pg.close();
   }
+});
+
+
+test('allows schema initialization to retry after a transient failure', async () => {
+  let checks=0;
+  const initialize=createSchemaInitializer({
+    async query() {
+      if (++checks===1) throw Object.assign(new Error('disconnected'),{code:'08006'});
+      return {rows:[{ready:true}]};
+    }
+  });
+  await assert.rejects(initialize(),{code:'08006'});
+  await initialize();
+  await initialize();
+  assert.equal(checks,2);
 });

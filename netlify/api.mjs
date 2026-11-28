@@ -59,7 +59,8 @@ export async function api(request, env, identity) {
   if (path === '/api/setup' && method === 'POST') {
     if (adminRow) return fail(409,'Admin workspace sudah aktif.');
     const provided = clean(input?.code,100);
-    if (!env.ANSEVA_SETUP_CODE || !provided || await hash(provided) !== await hash(env.ANSEVA_SETUP_CODE)) return fail(403,'Kode aktivasi tidak valid.');
+    if (!env.ANSEVA_SETUP_CODE) return fail(503,'Kode aktivasi belum diatur. Tambahkan ANSEVA_SETUP_CODE untuk Functions di Production.');
+    if (!provided || await hash(provided) !== await hash(env.ANSEVA_SETUP_CODE)) return fail(403,'Kode aktivasi tidak valid.');
     const result = await db.prepare('INSERT INTO workspace_admin (singleton,user_id) VALUES (1,?) ON CONFLICT DO NOTHING').bind(user).run();
     return affected(result) ? json({ok:true},201) : fail(409,'Admin workspace sudah aktif.');
   }

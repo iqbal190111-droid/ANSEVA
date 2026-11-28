@@ -38,7 +38,8 @@ function notice(message) {
 }
 function shell(page, body) {
   const nav=menus.map(([key,label,icon])=>'<a href="#'+key+'" '+(key===page?'aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</a>').join('');
-  const role=session.admin?'Admin':Object.values(session.permissions).includes('member')?'Anggota':'Mentor / lihat saja';
+  const roles=Object.values(session.permissions);
+  const role=session.admin?'Admin':roles.includes('member')?'Anggota':roles.includes('mentor')?'Mentor / lihat saja':'Belum punya akses proyek';
   app.innerHTML='<div class="shell"><aside class="side">'+anchor('',logo)+'<nav aria-label="Workspace">'+nav+'</nav><footer><strong>ANSEVA Workspace</strong><br><small>'+role+'</small></footer></aside><div><header class="top"><strong>Workspace riset</strong><div class="actions"><small>'+esc(session.email)+'</small>'+button('logout','Keluar')+'</div></header><main class="stage"><div id="notice" role="status"></div>'+body+'</main></div></div>';
 }
 function publicPanel(title, message, action='') {
@@ -114,7 +115,7 @@ async function openRoute() {
     shell(page,content[page]||content.app);
   }catch(error){
     if(version!==routeVersion)return;
-    publicPanel(error.status===401?'Masuk ke ANSEVA':'Workspace',error.status===401?'Gunakan alamat email yang menerima undangan. Buka email undangan Identity terlebih dahulu jika akun belum diaktifkan.':esc(error.message),error.status===401?signIn():anchor('proyek','Kembali ke proyek','button'));
+    publicPanel(error.status===401?'Masuk ke ANSEVA':'Workspace',error.status===401?'Gunakan alamat email yang menerima undangan. Buka email undangan Identity terlebih dahulu jika akun belum diaktifkan.':esc(error.message),error.status===401?signIn():button('retry','Coba lagi','primary'));
   }
 }
 const field=(name,label,type='text',value='',required=true)=>'<label>'+label+'<input name="'+name+'" type="'+type+'" maxlength="'+(type==='url'?1000:140)+'" value="'+esc(value)+'" '+(required?'required':'')+'></label>';
@@ -168,6 +169,7 @@ document.addEventListener('click',async e=>{
     }
     switch(action){
       case 'close': dialog.close();break;
+      case 'retry': await openRoute();break;
       case 'login':
         showForm('Masuk ke ANSEVA',field('email','Email','email')+passwordField('Kata sandi','current-password'),async data=>{await login(data.email,data.password);dialog.close();await openRoute();});break;
       case 'logout':
